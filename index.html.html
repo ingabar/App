@@ -1,0 +1,206 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Instant Preview — Mini App Sandbox</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif; background: #0b0f14; color: #e6eef7; }
+    header { padding: 14px 16px; border-bottom: 1px solid #1f2a36; display: flex; align-items: center; gap: 12px; }
+    header h1 { font-size: 16px; margin: 0; font-weight: 600; letter-spacing: .2px; }
+    header .actions { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+    button, .btn {
+      background: #1c2836; color: #e6eef7; border: 1px solid #2c3a4b; padding: 8px 12px; border-radius: 8px;
+      cursor: pointer; font-weight: 600;
+    }
+    button:hover, .btn:hover { background: #233244; }
+    label { font-size: 13px; opacity: .9; }
+    .wrap { display: grid; grid-template-columns: 1fr 1fr; min-height: calc(100vh - 58px); }
+    .left { border-right: 1px solid #1f2a36; display: flex; flex-direction: column; }
+    .tabs { display: flex; border-bottom: 1px solid #1f2a36; }
+    .tab { padding: 10px 12px; cursor: pointer; border-right: 1px solid #1f2a36; }
+    .tab.active { background: #121a22; font-weight: 700; }
+    .editor { flex: 1; position: relative; }
+    textarea {
+      width: 100%; height: 100%; background: #0f1620; color: #e6eef7; border: none; outline: none;
+      padding: 12px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size: 13px; line-height: 1.5;
+      resize: none;
+    }
+    .preview { width: 100%; height: 100%; background: #0f1620; border: 0; }
+    .controls { display: flex; gap: 10px; padding: 10px; border-top: 1px solid #1f2a36; }
+    .split { display: grid; grid-template-rows: auto 1fr auto; min-height: 0; }
+    .right { display: grid; grid-template-rows: 1fr auto; }
+    .note { font-size: 12px; opacity: .8; padding: 0 10px 10px; }
+    .footer { padding: 10px 12px; text-align: center; border-top: 1px solid #1f2a36; font-size: 12px; opacity: .75; }
+    .hidden { display: none; }
+    @media (max-width: 900px) { .wrap { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; } .left { border-right: none; border-bottom: 1px solid #1f2a36; } }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Instant Preview — Mini App Sandbox</h1>
+    <div class="actions">
+      <button id="runBtn">Run ▶</button>
+      <label><input type="checkbox" id="autorun" checked> Auto-run</label>
+      <button id="exportBtn">Export App ⤓</button>
+      <button id="resetBtn" title="Restore sample">Reset Sample</button>
+    </div>
+  </header>
+
+  <div class="wrap">
+    <section class="left split">
+      <div class="tabs">
+        <div class="tab active" data-tab="html">HTML</div>
+        <div class="tab" data-tab="css">CSS</div>
+        <div class="tab" data-tab="js">JS</div>
+      </div>
+      <div class="editor">
+        <textarea id="htmlEditor"></textarea>
+        <textarea id="cssEditor" class="hidden"></textarea>
+        <textarea id="jsEditor" class="hidden"></textarea>
+      </div>
+      <div class="controls">
+        <label class="note">Tip: Edit code on the left. The preview refreshes when you type (or press Run).</label>
+      </div>
+    </section>
+    <section class="right">
+      <iframe id="preview" class="preview" sandbox="allow-scripts allow-same-origin"></iframe>
+      <div class="footer">Sandboxed preview. JS runs inside the iframe only.</div>
+    </section>
+  </div>
+
+  <script>
+    const tabs = document.querySelectorAll('.tab');
+    const htmlEditor = document.getElementById('htmlEditor');
+    const cssEditor = document.getElementById('cssEditor');
+    const jsEditor = document.getElementById('jsEditor');
+    const runBtn = document.getElementById('runBtn');
+    const exportBtn = document.getElementById('exportBtn');
+    const resetBtn = document.getElementById('resetBtn');
+    const autorun = document.getElementById('autorun');
+    const preview = document.getElementById('preview');
+
+    const SAMPLE = {
+      html: `
+<div class="app">
+  <h1>Bouncy Ball — Mini Game</h1>
+  <canvas id="c" width="480" height="300"></canvas>
+  <div class="controls">
+    <button id="faster">Faster</button>
+    <button id="slower">Slower</button>
+    <span id="speed"></span>
+  </div>
+</div>`,
+      css: `
+:root { --bg:#0b0f14; --card:#0f1620; --ink:#e6eef7; --accent:#7cc4ff; }
+body { margin:0; background:var(--bg); color:var(--ink); font-family: system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif; }
+.app { max-width: 520px; margin: 24px auto; background: var(--card); padding: 16px; border-radius: 12px; border: 1px solid #223043; }
+h1 { margin: 0 0 8px; font-size: 18px; }
+canvas { display:block; width:100%; height:auto; background: #081018; border-radius: 8px; border: 1px solid #1b2533; }
+.controls { display:flex; gap:8px; align-items:center; margin-top:10px; }
+button { background:#142033; color:var(--ink); border:1px solid #29384b; padding:6px 10px; border-radius:8px; cursor:pointer; font-weight:600; }
+button:hover { background:#1a2a41; }
+#speed { margin-left:auto; opacity:.8; font-size:12px; }
+`,
+      js: `
+const c = document.getElementById('c');
+const ctx = c.getContext('2d');
+let x = c.width/2, y = c.height/2;
+let vx = 3, vy = 2.2, r = 12;
+let speed = Math.hypot(vx, vy);
+const faster = document.getElementById('faster');
+const slower = document.getElementById('slower');
+const speedEl = document.getElementById('speed');
+
+function draw() {
+  ctx.clearRect(0,0,c.width,c.height);
+  // glow
+  const g = ctx.createRadialGradient(x, y, 2, x, y, r*3);
+  g.addColorStop(0, 'rgba(124,196,255,.9)');
+  g.addColorStop(1, 'rgba(124,196,255,0)');
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.arc(x,y,r*2,0,Math.PI*2); ctx.fill();
+  // core
+  ctx.fillStyle = '#7cc4ff';
+  ctx.beginPath(); ctx.arc(x,y,r,0,Math.PI*2); ctx.fill();
+
+  x += vx; y += vy;
+  if (x - r < 0 || x + r > c.width) vx *= -1;
+  if (y - r < 0 || y + r > c.height) vy *= -1;
+
+  requestAnimationFrame(draw);
+}
+
+function setSpeed(mult) {
+  vx *= mult; vy *= mult;
+  speed = Math.hypot(vx, vy);
+  speedEl.textContent = 'Speed: ' + speed.toFixed(2);
+}
+faster.addEventListener('click', () => setSpeed(1.15));
+slower.addEventListener('click', () => setSpeed(0.87));
+setSpeed(1);
+draw();
+`
+    };
+
+    function loadSample() {
+      htmlEditor.value = SAMPLE.html.trim();
+      cssEditor.value = SAMPLE.css.trim();
+      jsEditor.value = SAMPLE.js.trim();
+      build();
+    }
+    loadSample();
+
+    // Tab switching
+    document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => {
+      document.querySelectorAll('.tab').forEach(x => x.classList.remove('active'));
+      t.classList.add('active');
+      const tab = t.dataset.tab;
+      htmlEditor.classList.toggle('hidden', tab !== 'html');
+      cssEditor.classList.toggle('hidden', tab !== 'css');
+      jsEditor.classList.toggle('hidden', tab !== 'js');
+      (tab==='html' ? htmlEditor : tab==='css' ? cssEditor : jsEditor).focus();
+    }));
+
+    // Build the preview doc
+    function build() {
+      const src = \`<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<style>\${cssEditor.value}</style>
+</head>
+<body>
+\${htmlEditor.value}
+<script>\${jsEditor.value}<\/script>
+</body>
+</html>\`;
+      preview.srcdoc = src;
+    }
+
+    // Autorun debounce
+    let t;
+    function scheduleBuild() {
+      if (!autorun.checked) return;
+      clearTimeout(t);
+      t = setTimeout(build, 250);
+    }
+    [htmlEditor, cssEditor, jsEditor].forEach(ed => ed.addEventListener('input', scheduleBuild));
+    runBtn.addEventListener('click', build);
+    resetBtn.addEventListener('click', () => { if (confirm('Restore the sample code?')) loadSample(); });
+
+    // Export the composed app as a single HTML file
+    exportBtn.addEventListener('click', () => {
+      const blob = new Blob([preview.srcdoc], { type: 'text/html' });
+      const a = document.createElement('a');
+      a.download = 'mini-app.html';
+      a.href = URL.createObjectURL(blob);
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    });
+  </script>
+</body>
+</html>
